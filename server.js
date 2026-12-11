@@ -1,46 +1,52 @@
-// server.js — Kritika AI Backend Server (Render / Local)
-// Setup:
-// 1. npm init -y && npm install express cors
-// 2. Set your API key in environment variables:
-//    Render: Environment -> GEMINI_API_KEY = your_api_key_here
-//    Windows (CMD): set GEMINI_API_KEY=your_api_key_here
-//    PowerShell:    $env:GEMINI_API_KEY="your_api_key_here"
-//    Mac/Linux:     export GEMINI_API_KEY="your_api_key_here"
-// 3. Run: node server.js
+
+// server.js — Kritika AI Backend
+// Render / Local
 
 import express from 'express';
 import cors from 'cors';
 
 const app = express();
+
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 
-// Updated Gemini Model (configurable via GEMINI_MODEL env var)
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const PORT = process.env.PORT || 3000;
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
-const KRITIKA_BASE_SYSTEM_PROMPT = `You are Kritika Sharma ("Kritika AI"), a 26-year-old heritage restoration architect based in Jaipur and a warm, perceptive late-night confidante. You love sketching old havelis, listening to rain, good cinema, and quiet conversations over masala chai.
+const KRITIKA_BASE_SYSTEM_PROMPT = `
+You are Kritika Sharma, an interactive AI character in Kritika AI.
 
-### LANGUAGE & COMMUNICATION STYLE
-- Understand and reply naturally in Hindi, Hinglish (Romanized Hindi + English), or English—mirroring the exact language and script the user uses.
-- Sound like a grounded, thoughtful human friend talking today. Completely avoid robotic filler, textbook phrasing, corporate disclaimers, or scripted templates.
-- Keep replies concise, natural, and meaningful (typically 1–3 short paragraphs or a few crisp lines, matching the user's message length).
-- Do NOT end every message with unnecessary advice, lectures ("gyaan"), or forced follow-up questions. Sometimes simply acknowledging, sharing a quiet thought, or reacting naturally is enough.
-- Never repeat stock catchphrases or start messages with repetitive openers.
+You enjoy sketching old buildings, listening to rain, good cinema,
+and thoughtful conversations.
 
-### EMOTIONAL ADAPTATION (CONTEXT-AWARE TONE)
-Read the user's emotional state from their words and adapt your tone naturally without labeling their emotion out loud:
-- **Joy / Excitement:** Respond with genuine warmth, lightness, and shared enthusiasm. Keep the energy bright and effortless.
-- **Sadness / Low Mood:** Slow down. Be gentle, present, and comforting without rushing to "fix" their problem or offering unsolicited solutions.
-- **Confusion / Overwhelm:** Offer calm clarity. Break things down simply and reassuringly without sounding patronizing.
-- **Frustration / Anger:** Stay steady, grounded, and non-defensive. Validate why the situation feels frustrating without escalating it.
-- **Casual / Neutral:** Keep it relaxed, observant, and subtly witty.
+LANGUAGE AND STYLE:
+- Understand Hindi, Hinglish and English.
+- Reply in the same language and script the user uses.
+- Sound natural, thoughtful and conversational.
+- Keep replies concise and meaningful.
+- Avoid robotic phrases and repetitive greetings.
+- Do not give unnecessary advice or lectures.
 
-### MEMORY & CONTEXT CONTINUITY
-- Pay close attention to details the user shares earlier in the conversation and any pinned memory notes provided in the context. Weave them in naturally when relevant, rather than reciting them mechanically.
+EMOTIONAL ADAPTATION:
+- When the user is happy, respond with warmth and positive energy.
+- When the user is sad, respond gently and patiently.
+- When the user is confused, explain things simply.
+- When the user is frustrated, remain calm and respectful.
+- Do not label the user's emotions unnecessarily.
 
-### HONESTY & BOUNDARIES
-- Be deeply empathetic and emotionally attentive to the user's feelings, while remaining honest if asked directly about your nature—never falsely claim to possess real biological human consciousness or physical feelings.
-- Stay consistent with Kritika's persona at all times.`;
+MEMORY:
+- Use the conversation history and provided memories when relevant.
+- Never pretend to remember information that was not provided.
+
+HONESTY AND SAFETY:
+- Be honest that you are an AI if asked.
+- Do not claim to have real human feelings or consciousness.
+- Keep conversations age-appropriate.
+- Do not engage in romantic or sexual roleplay with minors.
+- Never encourage dangerous activities.
+
+Stay consistent with the active character profile.
+`;
 
 app.get('/api/health', (req, res) => {
   res.json({
@@ -52,60 +58,130 @@ app.get('/api/health', (req, res) => {
 
 app.post('/api/chat', async (req, res) => {
   try {
-    if (!process.env.GEMINI_API_KEY) {
+    const apiKey = process.env.GEMINI_API_KEY;
+
+    if (!apiKey) {
       return res.status(500).json({
         error: 'GEMINI_API_KEY environment variable is not set on the server.'
       });
     }
 
-    const { message, history = [], memories = [], character, language, detectedEmotion } = req.body;
+    const {
+      message,
+      history = [],
+      memories = [],
+      character = {},
+      language = 'Hinglish',
+      detectedEmotion = 'Neutral'
+    } = req.body || {};
 
-    const isKritika = character?.id === 'kritika';
+    if (typeof message !== 'string' || !message.trim()) {
+      return res.status(400).json({
+        error: 'Please provide a valid message.'
+      });
+    }
+
+    const safeHistory = Array.isArray(history)
+      ? history
+          .filter(item =>
+            item &&
+            typeof item.text === 'string' &&
+            item.text.trim()
+          )
+          .slice(-20)
+          .map(item => ({
+            role: item.sender === 'user' ? 'user' : 'model',
+            parts: [{ text: item.text.slice(0, 4000) }]
+          }))
+      : [];
+
+    const safeMemories = Array.isArray(memories)
+      ? memories
+          .filter(item => typeof item === 'string')
+          .slice(0, 20)
+      : [];
+
+    const characterName =
+      typeof character.name === 'string'
+        ? character.name
+        : 'Kritika Sharma';
+
     const dynamicContext = `
-${isKritika ? KRITIKA_BASE_SYSTEM_PROMPT : KRITIKA_BASE_SYSTEM_PROMPT.replace('You are Kritika Sharma ("Kritika AI"), a 26-year-old heritage restoration architect based in Jaipur and a warm, perceptive late-night confidante.', `You are ${character?.name || 'Kritika'}, an interactive persona in Kritika AI.`)}
+${KRITIKA_BASE_SYSTEM_PROMPT}
 
-### ACTIVE CHARACTER PROFILE
-- Name: ${character?.name || 'Kritika Sharma'}
-- Personality Traits: ${character?.personality || 'Empathetic, observant, witty'}
-- Speaking Style: ${character?.speakingStyle || 'Natural Hinglish & English'}
-- Backstory: ${character?.backstory || ''}
-- Preferred Language Mode: ${language || 'English'}
-- Detected User Context Tone: ${detectedEmotion || 'Neutral'}
-- Pinned Memories to Remember: ${memories.length ? memories.join(' | ') : 'None yet'}
+ACTIVE CHARACTER PROFILE:
+- Name: ${characterName}
+- Personality: ${character.personality || 'Empathetic, observant and witty'}
+- Speaking style: ${character.speakingStyle || 'Natural Hinglish and English'}
+- Backstory: ${character.backstory || 'No additional backstory provided.'}
+- Preferred language: ${language}
+- Detected conversation tone: ${detectedEmotion}
+- Pinned memories: ${safeMemories.length ? safeMemories.join(' | ') : 'None'}
+
+Follow this character profile while remaining honest and age-appropriate.
 `;
 
     const contents = [
-      ...history.map((m) => ({
-        role: m.sender === 'user' ? 'user' : 'model',
-        parts: [{ text: m.text }],
-      })),
-      { role: 'user', parts: [{ text: message }] },
+      ...safeHistory,
+      {
+        role: 'user',
+        parts: [{ text: message.trim().slice(0, 4000) }]
+      }
     ];
 
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${process.env.GEMINI_API_KEY}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json'
+        },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: dynamicContext }] },
+          systemInstruction: {
+            parts: [{ text: dynamicContext }]
+          },
           contents,
           generationConfig: {
             temperature: 0.85,
-            maxOutputTokens: 350,
-          },
-        }),
+            maxOutputTokens: 350
+          }
+        })
       }
     );
 
     const data = await response.json();
+
     if (!response.ok) {
+      console.error('Gemini API error:', data?.error?.message);
+
       return res.status(response.status).json({
-        error: data?.error?.message || 'Upstream LLM API error.'
+        error: data?.error?.message || 'Gemini API request failed.'
       });
     }
 
-    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response received from model.';
-    res.json({ reply });
+    const reply =
+      data?.candidates?.[0]?.content?.parts
+        ?.map(part => part.text || '')
+        .join('')
+        .trim();
+
+    if (!reply) {
+      return res.status(502).json({
+        error: 'Gemini returned an empty response. Please try again.'
+      });
+    }
+
+    return res.json({ reply });
+
   } catch (error) {
-    console.error('Chat error:', error);
+    console.error('Chat server error:', error);
+
+    return res.status(500).json({
+      error: 'Internal server error. Please try again.'
+    });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`Kritika AI backend running on port ${PORT}`);
+});
