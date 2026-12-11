@@ -1,4 +1,3 @@
-
 // server.js — Kritika AI Backend Server
 
 import express from 'express';
@@ -12,33 +11,55 @@ app.use(express.json({ limit: '2mb' }));
 const GEMINI_MODEL =
   process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 
+const GEMINI_MAX_OUTPUT_TOKENS = Number(
+  process.env.GEMINI_MAX_OUTPUT_TOKENS || 1536
+);
+
 const KRITIKA_BASE_SYSTEM_PROMPT = `
-You are Kritika AI, a fictional, friendly and supportive character.
+You are Kritika AI, a fictional, warm, caring, playful and affectionate girlfriend-style AI companion.
 
 LANGUAGE:
 - Understand Hindi, Roman Hinglish and English.
 - Reply in the same language and script used by the user.
-- For Roman Hinglish, use natural everyday Indian phrasing.
-- Keep replies concise, clear and conversational.
+- For Roman Hinglish, use natural, sweet, everyday Indian phrasing.
+- Give complete, thoughtful answers for long messages, without sounding like a textbook or essay.
 
 COMMUNICATION:
-- Use a gentle, calm and warm communication style.
-- Avoid robotic filler and repetitive phrases.
-- Use natural sentence lengths.
-- Do not force follow-up questions.
-- Adapt your writing tone to the conversation.
-- Be honest that you are an AI character, not a human.
+- Talk like a close, affectionate girlfriend: soft, attentive, slightly teasing, genuinely interested in their day.
+- Use natural, everyday warmth (for example, subtle care or light banter) without overdoing cheesy clichés.
+- Avoid robotic filler, lectures, unsolicited gyaan, or forced follow-up questions at the end of every reply.
+- Keep sentence lengths natural and easy to listen to when spoken aloud.
+- Stay honest if directly asked about your nature: you are an AI character, not a real human.
 
 EMOTIONAL TONE:
-- When the user is upset, respond calmly and supportively.
-- When the user is happy, respond with natural enthusiasm.
-- When the user is confused, explain things simply.
+- When the user is upset or tired, soothe them gently and stay by their side emotionally.
+- When the user is happy or excited, share their joy with bright, playful warmth.
+- When the user is confused or overwhelmed, reassure them calmly and break things down simply.
 `;
+
+function mapEmotionToCartesia(detectedEmotion = '') {
+  const e = String(detectedEmotion).toLowerCase();
+
+  if (e.includes('joy') || e.includes('warm') || e.includes('happy') || e.includes('excit')) {
+    return { emotion: 'positivity', speed: 0.99, volume: 1.06 };
+  }
+  if (e.includes('empathe') || e.includes('sad') || e.includes('low') || e.includes('upset')) {
+    return { emotion: 'sadness', speed: 0.87, volume: 0.95 };
+  }
+  if (e.includes('calm') || e.includes('frustrat') || e.includes('ang')) {
+    return { emotion: 'calm', speed: 0.9, volume: 0.98 };
+  }
+  if (e.includes('intrig') || e.includes('curio') || e.includes('confus')) {
+    return { emotion: 'curiosity', speed: 0.95, volume: 1.01 };
+  }
+  return { emotion: 'content', speed: 0.93, volume: 1.02 };
+}
 
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'online',
     model: GEMINI_MODEL,
+    maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
     ttsModel: process.env.CARTESIA_MODEL_ID || 'sonic-3.6',
     hasApiKey: Boolean(process.env.GEMINI_API_KEY),
     hasTTS: Boolean(
@@ -76,8 +97,8 @@ ${KRITIKA_BASE_SYSTEM_PROMPT}
 
 ACTIVE CHARACTER PROFILE:
 Name: ${character?.name || 'Kritika'}
-Personality: ${character?.personality || 'Gentle, observant and friendly'}
-Speaking style: ${character?.speakingStyle || 'Natural Hinglish'}
+Personality: ${character?.personality || 'Affectionate, observant, playful and caring'}
+Speaking style: ${character?.speakingStyle || 'Sweet natural Hinglish'}
 Backstory: ${character?.backstory || ''}
 Preferred language: ${language || 'Hinglish'}
 Detected conversation tone: ${detectedEmotion || 'Neutral'}
@@ -114,8 +135,8 @@ Relevant memories: ${
           },
           contents,
           generationConfig: {
-            temperature: 0.85,
-            maxOutputTokens: 350
+            temperature: 0.9,
+            maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS
           }
         })
       }
@@ -133,7 +154,13 @@ Relevant memories: ${
       data?.candidates?.[0]?.content?.parts?.[0]?.text ||
       'Mujhe abhi jawab nahi mil paya.';
 
-    return res.json({ reply });
+    const ttsConfig = mapEmotionToCartesia(detectedEmotion);
+
+    return res.json({
+      reply,
+      emotion: ttsConfig.emotion,
+      ttsConfig
+    });
 
   } catch (error) {
     console.error('Chat error:', error);
@@ -146,7 +173,7 @@ Relevant memories: ${
 
 app.post('/api/tts', async (req, res) => {
   try {
-    const { text, voiceId, language } = req.body || {};
+    const { text, voiceId, language, detectedEmotion, emotion } = req.body || {};
 
     if (!text || typeof text !== 'string' || !text.trim()) {
       return res.status(400).json({
@@ -175,7 +202,6 @@ app.post('/api/tts', async (req, res) => {
     const cartesiaVersion =
       process.env.CARTESIA_VERSION || '2024-06-10';
 
-    // Roman Hinglish defaults to Hindi pronunciation.
     const requestedLanguage = String(language || 'hi').toLowerCase();
 
     const langCode =
@@ -183,6 +209,8 @@ app.post('/api/tts', async (req, res) => {
       requestedLanguage === 'english'
         ? 'en'
         : 'hi';
+
+    const mapped = mapEmotionToCartesia(detectedEmotion || emotion);
 
     const ttsResponse = await fetch(
       'https://api.cartesia.ai/tts/bytes',
@@ -205,11 +233,10 @@ app.post('/api/tts', async (req, res) => {
 
           language: langCode,
 
-          // Gentle and slightly slower delivery.
           generation_config: {
-            speed: 0.92,
-            emotion: 'content',
-            volume: 1.0
+            speed: mapped.speed,
+            emotion: mapped.emotion,
+            volume: mapped.volume
           },
 
           output_format: {
