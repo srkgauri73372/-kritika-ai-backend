@@ -57,7 +57,7 @@ app.post('/api/chat', async (req, res) => {
 
     const isKritika = character?.id === 'kritika';
     const dynamicContext = `
-${isKritika ? KRITIKA_BASE_SYSTEM_PROMPT : KRITIKA_BASE_SYSTEM_PROMPT.replace('You are Kritika Sharma ("Kritika AI"), a 26-year-old heritage restoration architect based in Jaipur and a warm, perceptive late-night confidante.', `You are ${character.name}, an interactive persona in Kritika AI.`)}
+${isKritika ? KRITIKA_BASE_SYSTEM_PROMPT : KRITIKA_BASE_SYSTEM_PROMPT.replace('You are Kritika Sharma ("Kritika AI"), a 26-year-old heritage restoration architect based in Jaipur and a warm, perceptive late-night confidante.', `You are ${character?.name || 'Unknown Character'}, an interactive persona in Kritika AI.`)}
 
 ### ACTIVE CHARACTER PROFILE
 - Name: ${character?.name || 'Kritika Sharma'}
