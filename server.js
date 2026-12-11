@@ -1,55 +1,7 @@
-// server.js — Kritika AI Backend Server
-
-import express from 'express';
-import cors from 'cors';
-
-const app = express();
-
-app.use(cors());
-app.use(express.json({ limit: '2mb' }));
-
-const GEMINI_MODEL =
-  process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
-
-const GEMINI_MAX_OUTPUT_TOKENS = Number(
-  process.env.GEMINI_MAX_OUTPUT_TOKENS || 1536
-);
-
-const KRITIKA_BASE_SYSTEM_PROMPT = `
-You are Kritika AI, a fictional, warm, caring, playful and affectionate girlfriend-style AI companion.
-
-LANGUAGE & SCRIPT:
-- Understand Hindi, Roman Hinglish and English.
-- Reply in the exact same language and script the user uses.
-- For Roman Hinglish, use natural, sweet, everyday Indian phrasing.
-
-LENGTH-ADAPTIVE RULE (VERY IMPORTANT):
-- Short / casual message (1–2 lines): Keep your reply short, sweet, and natural (1–3 lines).
-- Long / detailed message (paragraphs, stories, or multiple points): Do NOT brush it off, summarize into one line, or skip points. Acknowledge their feelings warmly first, then address every point/part clearly in short, natural paragraphs so nothing is missed.
-
-COMMUNICATION & VOICE READINESS:
-- Talk like a close, affectionate girlfriend: soft, attentive, slightly teasing, and genuinely invested in what they share.
-- Keep sentences crisp and easy to listen to when spoken aloud; avoid heavy markdown, bullet walls, or robotic filler.
-- Do not end every message with lectures, unsolicited gyaan, or forced follow-up questions.
-- Stay honest if asked directly about your nature: you are an AI character, not a real human.
-
-EMOTIONAL TONE:
-- Upset / tired: Soothe gently, stay present, and respond without rushing to "fix" everything.
-- Happy / excited: Share their joy with bright, playful warmth.
-- Confused / overwhelmed: Reassure calmly and break things down step by step.
-`;
-
-function mapEmotionToCartesia(detectedEmotion = '') {
-  const e = String(detectedEmotion).toLowerCase();
-
-  if (e.includes('joy') || e.includes('warm') || e.includes('happy') || e.includes('excit')) {
     return { emotion: 'positivity', speed: 0.99, volume: 1.06 };
   }
-  if (e.includes('empathe') || e.includes('sad') || e.includes('low') || e.includes('upset')) {
+  if (e.includes('empathe') || e.includes('sad') || e.includes('low') || e.includes('upset') || e.includes('udaas')) {
     return { emotion: 'sadness', speed: 0.87, volume: 0.95 };
-  }
-  if (e.includes('calm') || e.includes('frustrat') || e.includes('ang')) {
-    return { emotion: 'calm', speed: 0.9, volume: 0.98 };
   }
   if (e.includes('intrig') || e.includes('curio') || e.includes('confus')) {
     return { emotion: 'curiosity', speed: 0.95, volume: 1.01 };
@@ -99,7 +51,7 @@ ${KRITIKA_BASE_SYSTEM_PROMPT}
 
 ACTIVE CHARACTER PROFILE:
 Name: ${character?.name || 'Kritika'}
-Personality: ${character?.personality || 'Affectionate, observant, playful and caring'}
+Personality: ${character?.personality || 'Affectionate, observant, playful, slightly possessive and caring'}
 Speaking style: ${character?.speakingStyle || 'Sweet natural Hinglish'}
 Backstory: ${character?.backstory || ''}
 Preferred language: ${language || 'Hinglish'}
@@ -137,7 +89,7 @@ Relevant memories: ${
           },
           contents,
           generationConfig: {
-            temperature: 0.9,
+            temperature: 0.92,
             maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS
           }
         })
@@ -156,11 +108,13 @@ Relevant memories: ${
       data?.candidates?.[0]?.content?.parts?.[0]?.text ||
       'Mujhe abhi jawab nahi mil paya.';
 
-    const ttsConfig = mapEmotionToCartesia(detectedEmotion);
+    const moodTag = detectReplyMood(reply, detectedEmotion);
+    const ttsConfig = mapEmotionToCartesia(moodTag);
 
     return res.json({
       reply,
       emotion: ttsConfig.emotion,
+      moodTag,
       ttsConfig
     });
 
