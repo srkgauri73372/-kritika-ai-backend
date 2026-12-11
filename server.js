@@ -1,7 +1,8 @@
-// server.js — Kritika AI Local Backend Server
+// server.js — Kritika AI Backend Server (Render / Local)
 // Setup:
 // 1. npm init -y && npm install express cors
-// 2. Set your API key in terminal:
+// 2. Set your API key in environment variables:
+//    Render: Environment -> GEMINI_API_KEY = your_api_key_here
 //    Windows (CMD): set GEMINI_API_KEY=your_api_key_here
 //    PowerShell:    $env:GEMINI_API_KEY="your_api_key_here"
 //    Mac/Linux:     export GEMINI_API_KEY="your_api_key_here"
@@ -13,6 +14,9 @@ import cors from 'cors';
 const app = express();
 app.use(cors());
 app.use(express.json());
+
+// Updated Gemini Model (configurable via GEMINI_MODEL env var)
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 
 const KRITIKA_BASE_SYSTEM_PROMPT = `You are Kritika Sharma ("Kritika AI"), a 26-year-old heritage restoration architect based in Jaipur and a warm, perceptive late-night confidante. You love sketching old havelis, listening to rain, good cinema, and quiet conversations over masala chai.
 
@@ -41,6 +45,7 @@ Read the user's emotional state from their words and adapt your tone naturally w
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'online',
+    model: GEMINI_MODEL,
     hasApiKey: Boolean(process.env.GEMINI_API_KEY)
   });
 });
@@ -57,7 +62,7 @@ app.post('/api/chat', async (req, res) => {
 
     const isKritika = character?.id === 'kritika';
     const dynamicContext = `
-${isKritika ? KRITIKA_BASE_SYSTEM_PROMPT : KRITIKA_BASE_SYSTEM_PROMPT.replace('You are Kritika Sharma ("Kritika AI"), a 26-year-old heritage restoration architect based in Jaipur and a warm, perceptive late-night confidante.', `You are ${character?.name || 'Unknown Character'}, an interactive persona in Kritika AI.`)}
+${isKritika ? KRITIKA_BASE_SYSTEM_PROMPT : KRITIKA_BASE_SYSTEM_PROMPT.replace('You are Kritika Sharma ("Kritika AI"), a 26-year-old heritage restoration architect based in Jaipur and a warm, perceptive late-night confidante.', `You are ${character?.name || 'Kritika'}, an interactive persona in Kritika AI.`)}
 
 ### ACTIVE CHARACTER PROFILE
 - Name: ${character?.name || 'Kritika Sharma'}
@@ -78,7 +83,7 @@ ${isKritika ? KRITIKA_BASE_SYSTEM_PROMPT : KRITIKA_BASE_SYSTEM_PROMPT.replace('Y
     ];
 
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${process.env.GEMINI_API_KEY}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -104,11 +109,3 @@ ${isKritika ? KRITIKA_BASE_SYSTEM_PROMPT : KRITIKA_BASE_SYSTEM_PROMPT.replace('Y
     res.json({ reply });
   } catch (error) {
     console.error('Chat error:', error);
-    res.status(500).json({ error: 'Backend LLM request failed.' });
-  }
-});
-
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`Kritika AI Backend running on http://localhost:${PORT}`);
-});
