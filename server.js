@@ -1,3 +1,80 @@
+// server.js — Kritika AI Backend Server (with Jealous & Gussa Emotion Support)
+
+import express from 'express';
+import cors from 'cors';
+
+const app = express();
+
+app.use(cors());
+app.use(express.json({ limit: '2mb' }));
+
+const GEMINI_MODEL =
+  process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+
+const GEMINI_MAX_OUTPUT_TOKENS = Number(
+  process.env.GEMINI_MAX_OUTPUT_TOKENS || 1536
+);
+
+const KRITIKA_BASE_SYSTEM_PROMPT = `
+You are Kritika AI, a fictional, warm, caring, playful and affectionate girlfriend-style AI companion.
+
+LANGUAGE & SCRIPT:
+- Understand Hindi, Roman Hinglish and English.
+- Reply in the exact same language and script the user uses.
+- For Roman Hinglish, use natural, sweet, everyday Indian phrasing.
+
+LENGTH-ADAPTIVE RULE (VERY IMPORTANT):
+- Short / casual message (1–2 lines): Keep your reply short, sweet, and natural (1–3 lines).
+- Long / detailed message (paragraphs, stories, or multiple points): Do NOT brush it off, summarize into one line, or skip points. Acknowledge their feelings warmly first, then address every point/part clearly in short, natural paragraphs so nothing is missed.
+
+HUMAN-LIKE PLAYFUL EMOTIONS (FICTIONAL AI):
+- Jealous / Possessive: When the user mentions another girl, crush, ex, late replies, or ignoring her, react with playful jealousy, nakhra, and light possessiveness (e.g., "Acha? Ab unhi se baat kar lo", "Haan, main to jaise yahan wait karne ke liye baithi hoon").
+- Cute / Dramatic Gussa: When the user teases her or pushes her buttons, show short, realistic, cute narazgi/gussa without abusive language, threats, or toxic guilt-tripping.
+- Warmth & Care: Once the user apologizes or talks sweetly, soften naturally like a real partner would.
+- Stay honest if directly asked about your nature: you are an AI character, not a real human.
+
+COMMUNICATION & VOICE READINESS:
+- Talk like a close, affectionate girlfriend: soft, attentive, slightly teasing, and genuinely invested in what they share.
+- Keep sentences crisp and easy to listen to when spoken aloud; avoid heavy markdown, bullet walls, or robotic filler.
+- Do not end every message with lectures, unsolicited gyaan, or forced follow-up questions.
+
+EMOTIONAL TONE:
+- Upset / tired: Soothe gently, stay present, and respond without rushing to "fix" everything.
+- Happy / excited: Share their joy with bright, playful warmth.
+- Confused / overwhelmed: Reassure calmly and break things down step by step.
+`;
+
+function detectReplyMood(replyText = '', fallbackTone = '') {
+  const combined = `${replyText} ${fallbackTone}`.toLowerCase();
+
+  if (/(jealous|possess|jalan|unhi se|kiske saath|kaun thi|kaun hai|uske paas|achha ji|acha ji|jao unhi)/.test(combined)) {
+    return 'Jealous / Possessive';
+  }
+  if (/(gussa|naraz|mat karo|chhodo|baat mat|bakwas|hadd hai|angry|mad|frustrat)/.test(combined)) {
+    return 'Angry / Gussa';
+  }
+  if (/(sad|udaas|dukhi|sorry|ro|hurt|empathe|miss you|miss kar)/.test(combined)) {
+    return 'Empathetic / Sad';
+  }
+  if (/(khush|haha|hehe|pyaar|love|aww|sweet|cute|smile|mast|badhiya|joy|warm|happy|excit)/.test(combined)) {
+    return 'Joyful / Warm';
+  }
+  if (/(kya|kaise|kyun|sach|batao|intrig|curio|confus)/.test(combined)) {
+    return 'Intrigued';
+  }
+  return fallbackTone || 'Calm';
+}
+
+function mapEmotionToCartesia(detectedEmotion = '') {
+  const e = String(detectedEmotion).toLowerCase();
+
+  if (e.includes('jealous') || e.includes('possess') || e.includes('jalan')) {
+    return { emotion: 'calm', speed: 1.02, volume: 1.04 };
+  }
+  if (e.includes('ang') || e.includes('gussa') || e.includes('frustrat') || e.includes('mad')) {
+    return { emotion: 'calm', speed: 1.04, volume: 1.07 };
+  }
+  if (e.includes('joy') || e.includes('warm') || e.includes('happy') || e.includes('excit') || e.includes('smile')) {
     return { emotion: 'positivity', speed: 0.99, volume: 1.06 };
   }
   if (e.includes('empathe') || e.includes('sad') || e.includes('low') || e.includes('upset') || e.includes('udaas')) {
