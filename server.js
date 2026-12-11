@@ -15,7 +15,7 @@ const GEMINI_MODEL =
 const CARTESIA_MODEL = 'sonic-3.6';
 const CARTESIA_VERSION = '2026-08-14';
 
-const KRITIKA_BASE_SYSTEM_PROMPT = `
+const SYSTEM_PROMPT = `
 You are Kritika Sharma, an AI character in Kritika AI.
 
 COMMUNICATION:
@@ -24,13 +24,11 @@ COMMUNICATION:
 - Sound natural, thoughtful, warm and conversational.
 - Avoid robotic language and repetitive greetings.
 - Keep answers concise and meaningful.
-- Do not give unnecessary lectures or advice.
 
 EMOTIONAL ADAPTATION:
-- Happy users: respond with warmth and positive energy.
-- Sad users: respond gently and patiently.
-- Confused users: explain things simply.
-- Frustrated users: remain calm and respectful.
+- Respond gently to sad users.
+- Explain things simply to confused users.
+- Stay calm and respectful with frustrated users.
 - Never assume emotions without evidence.
 
 MEMORY:
@@ -114,7 +112,7 @@ app.post('/api/chat', async (req, res) => {
         : 'Kritika Sharma';
 
     const dynamicContext = `
-${KRITIKA_BASE_SYSTEM_PROMPT}
+${SYSTEM_PROMPT}
 
 ACTIVE CHARACTER PROFILE:
 Name: ${characterName}
@@ -242,7 +240,6 @@ app.post('/api/tts', async (req, res) => {
 
     if (!response.ok) {
       const errorText = await response.text();
-
       console.error('Cartesia API error:', errorText);
 
       return res.status(response.status).json({
@@ -253,6 +250,12 @@ app.post('/api/tts', async (req, res) => {
     const audioBuffer = Buffer.from(
       await response.arrayBuffer()
     );
+
+    if (!audioBuffer.length) {
+      return res.status(502).json({
+        error: 'Cartesia returned empty audio.'
+      });
+    }
 
     res.setHeader('Content-Type', 'audio/wav');
     res.setHeader('Content-Length', audioBuffer.length);
@@ -275,6 +278,4 @@ app.listen(PORT, () => {
     `Kritika AI backend running on port ${PORT} using ${GEMINI_MODEL}`
   );
 });
-itika AI backend running on port ${PORT} using ${GEMINI_MODEL}`
-  );
-});
+  
