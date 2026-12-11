@@ -129,8 +129,7 @@ app.post('/api/tts', async (req, res) => {
         error: 'Cartesia API key or Voice ID not configured on server (set CARTESIA_API_KEY & CARTESIA_VOICE_ID).'
       });
     }
-
-    const cartesiaModelId = process.env.CARTESIA_MODEL_ID || 'sonic-2';
+const cartesiaModelId = process.env.CARTESIA_MODEL_ID || 'sonic-3.6';
     const cartesiaVersion = process.env.CARTESIA_VERSION || '2024-06-10';
     const langCode = language === 'Hindi' ? 'hi' : (process.env.CARTESIA_LANGUAGE || 'en');
 
