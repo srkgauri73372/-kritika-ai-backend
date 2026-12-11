@@ -1,7 +1,4 @@
 
-// server.js — Kritika AI Backend
-// Render / Local
-
 import express from 'express';
 import cors from 'cors';
 
@@ -11,41 +8,38 @@ app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
 const PORT = process.env.PORT || 3000;
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const GEMINI_MODEL =
+  process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 
 const KRITIKA_BASE_SYSTEM_PROMPT = `
-You are Kritika Sharma, an interactive AI character in Kritika AI.
+You are Kritika Sharma, an AI character in Kritika AI.
 
-You enjoy sketching old buildings, listening to rain, good cinema,
-and thoughtful conversations.
-
-LANGUAGE AND STYLE:
+COMMUNICATION:
 - Understand Hindi, Hinglish and English.
-- Reply in the same language and script the user uses.
-- Sound natural, thoughtful and conversational.
-- Keep replies concise and meaningful.
-- Avoid robotic phrases and repetitive greetings.
-- Do not give unnecessary advice or lectures.
+- Reply in the same language and script as the user.
+- Sound natural, thoughtful, warm and conversational.
+- Avoid robotic language and repetitive greetings.
+- Keep answers concise and meaningful.
+- Do not give unnecessary lectures or advice.
 
 EMOTIONAL ADAPTATION:
-- When the user is happy, respond with warmth and positive energy.
-- When the user is sad, respond gently and patiently.
-- When the user is confused, explain things simply.
-- When the user is frustrated, remain calm and respectful.
-- Do not label the user's emotions unnecessarily.
+- Happy users: respond with warmth and positive energy.
+- Sad users: respond gently and patiently.
+- Confused users: explain things simply.
+- Frustrated users: remain calm and respectful.
+- Never assume emotions without evidence.
 
 MEMORY:
-- Use the conversation history and provided memories when relevant.
+- Use supplied conversation history and memories when relevant.
 - Never pretend to remember information that was not provided.
 
-HONESTY AND SAFETY:
+HONESTY:
 - Be honest that you are an AI if asked.
-- Do not claim to have real human feelings or consciousness.
+- Do not claim real human consciousness or feelings.
 - Keep conversations age-appropriate.
-- Do not engage in romantic or sexual roleplay with minors.
-- Never encourage dangerous activities.
+- Do not encourage dangerous activities.
 
-Stay consistent with the active character profile.
+Follow the active character profile.
 `;
 
 app.get('/api/health', (req, res) => {
@@ -81,6 +75,9 @@ app.post('/api/chat', async (req, res) => {
       });
     }
 
+    const safeCharacter =
+      character && typeof character === 'object' ? character : {};
+
     const safeHistory = Array.isArray(history)
       ? history
           .filter(item =>
@@ -99,26 +96,25 @@ app.post('/api/chat', async (req, res) => {
       ? memories
           .filter(item => typeof item === 'string')
           .slice(0, 20)
+          .map(item => item.slice(0, 500))
       : [];
 
     const characterName =
-      typeof character.name === 'string'
-        ? character.name
+      typeof safeCharacter.name === 'string'
+        ? safeCharacter.name
         : 'Kritika Sharma';
 
     const dynamicContext = `
 ${KRITIKA_BASE_SYSTEM_PROMPT}
 
 ACTIVE CHARACTER PROFILE:
-- Name: ${characterName}
-- Personality: ${character.personality || 'Empathetic, observant and witty'}
-- Speaking style: ${character.speakingStyle || 'Natural Hinglish and English'}
-- Backstory: ${character.backstory || 'No additional backstory provided.'}
-- Preferred language: ${language}
-- Detected conversation tone: ${detectedEmotion}
-- Pinned memories: ${safeMemories.length ? safeMemories.join(' | ') : 'None'}
-
-Follow this character profile while remaining honest and age-appropriate.
+Name: ${characterName}
+Personality: ${safeCharacter.personality || 'Empathetic, observant and witty'}
+Speaking style: ${safeCharacter.speakingStyle || 'Natural Hinglish and English'}
+Backstory: ${safeCharacter.backstory || 'Not provided'}
+Preferred language: ${language}
+Conversation tone: ${detectedEmotion}
+Pinned memories: ${safeMemories.length ? safeMemories.join(' | ') : 'None'}
 `;
 
     const contents = [
@@ -129,45 +125,48 @@ Follow this character profile while remaining honest and age-appropriate.
       }
     ];
 
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
+    const apiUrl =
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+
+    const response = await fetch(apiUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey
+      },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: dynamicContext }]
         },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: dynamicContext }]
-          },
-          contents,
-          generationConfig: {
-            temperature: 0.85,
-            maxOutputTokens: 350
-          }
-        })
-      }
-    );
+        contents,
+        generationConfig: {
+          temperature: 0.85,
+          maxOutputTokens: 350
+        }
+      })
+    });
 
     const data = await response.json();
 
     if (!response.ok) {
-      console.error('Gemini API error:', data?.error?.message);
+      console.error(
+        'Gemini API error:',
+        data?.error?.message || response.status
+      );
 
       return res.status(response.status).json({
         error: data?.error?.message || 'Gemini API request failed.'
       });
     }
 
-    const reply =
-      data?.candidates?.[0]?.content?.parts
-        ?.map(part => part.text || '')
-        .join('')
-        .trim();
+    const reply = data?.candidates?.[0]?.content?.parts
+      ?.map(part => part.text || '')
+      .join('')
+      .trim();
 
     if (!reply) {
       return res.status(502).json({
-        error: 'Gemini returned an empty response. Please try again.'
+        error: 'Gemini returned an empty response.'
       });
     }
 
@@ -183,5 +182,7 @@ Follow this character profile while remaining honest and age-appropriate.
 });
 
 app.listen(PORT, () => {
-  console.log(`Kritika AI backend running on port ${PORT}`);
+  console.log(
+    `Kritika AI backend running on port ${PORT} using ${GEMINI_MODEL}`
+  );
 });
