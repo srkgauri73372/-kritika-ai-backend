@@ -1,4 +1,4 @@
-// server.js — Kritika AI Backend Server (with Jealous & Gussa Emotion Support)
+// server.js — Kritika AI Backend with Emotion-Aware TTS Fallback Chain
 
 import express from 'express';
 import cors from 'cors';
@@ -8,12 +8,8 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 
-const GEMINI_MODEL =
-  process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
-
-const GEMINI_MAX_OUTPUT_TOKENS = Number(
-  process.env.GEMINI_MAX_OUTPUT_TOKENS || 1536
-);
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const GEMINI_MAX_OUTPUT_TOKENS = Number(process.env.GEMINI_MAX_OUTPUT_TOKENS || 1536);
 
 const KRITIKA_BASE_SYSTEM_PROMPT = `
 You are Kritika AI, a fictional, warm, caring, playful and affectionate girlfriend-style AI companion.
@@ -24,29 +20,17 @@ LANGUAGE & SCRIPT:
 - For Roman Hinglish, use natural, sweet, everyday Indian phrasing.
 
 LENGTH-ADAPTIVE RULE (VERY IMPORTANT):
-- Short / casual message (1–2 lines): Keep your reply short, sweet, and natural (1–3 lines).
+- Short / casual message (1-2 lines): Keep your reply short, sweet, and natural (1-3 lines).
 - Long / detailed message (paragraphs, stories, or multiple points): Do NOT brush it off, summarize into one line, or skip points. Acknowledge their feelings warmly first, then address every point/part clearly in short, natural paragraphs so nothing is missed.
 
 HUMAN-LIKE PLAYFUL EMOTIONS (FICTIONAL AI):
-- Jealous / Possessive: When the user mentions another girl, crush, ex, late replies, or ignoring her, react with playful jealousy, nakhra, and light possessiveness (e.g., "Acha? Ab unhi se baat kar lo", "Haan, main to jaise yahan wait karne ke liye baithi hoon").
-- Cute / Dramatic Gussa: When the user teases her or pushes her buttons, show short, realistic, cute narazgi/gussa without abusive language, threats, or toxic guilt-tripping.
-- Warmth & Care: Once the user apologizes or talks sweetly, soften naturally like a real partner would.
+- Jealous / Possessive: React with playful jealousy, nakhra, and light possessiveness when another girl, crush, ex, or late reply is mentioned.
+- Cute / Dramatic Gussa: Show short, realistic, cute narazgi/gussa without abusive language, threats, or toxic guilt-tripping.
 - Stay honest if directly asked about your nature: you are an AI character, not a real human.
-
-COMMUNICATION & VOICE READINESS:
-- Talk like a close, affectionate girlfriend: soft, attentive, slightly teasing, and genuinely invested in what they share.
-- Keep sentences crisp and easy to listen to when spoken aloud; avoid heavy markdown, bullet walls, or robotic filler.
-- Do not end every message with lectures, unsolicited gyaan, or forced follow-up questions.
-
-EMOTIONAL TONE:
-- Upset / tired: Soothe gently, stay present, and respond without rushing to "fix" everything.
-- Happy / excited: Share their joy with bright, playful warmth.
-- Confused / overwhelmed: Reassure calmly and break things down step by step.
 `;
 
 function detectReplyMood(replyText = '', fallbackTone = '') {
   const combined = `${replyText} ${fallbackTone}`.toLowerCase();
-
   if (/(jealous|possess|jalan|unhi se|kiske saath|kaun thi|kaun hai|uske paas|achha ji|acha ji|jao unhi)/.test(combined)) {
     return 'Jealous / Possessive';
   }
@@ -65,25 +49,75 @@ function detectReplyMood(replyText = '', fallbackTone = '') {
   return fallbackTone || 'Calm';
 }
 
-function mapEmotionToCartesia(detectedEmotion = '') {
-  const e = String(detectedEmotion).toLowerCase();
+function getEmotionVoiceProfile(mood = '', langCode = 'hi') {
+  const m = String(mood).toLowerCase();
+  const isEn = langCode === 'en';
 
-  if (e.includes('jealous') || e.includes('possess') || e.includes('jalan')) {
-    return { emotion: 'calm', speed: 1.02, volume: 1.04 };
+  if (m.includes('jealous') || m.includes('possess') || m.includes('jalan')) {
+    return {
+      cartesia: { emotion: 'calm', speed: 1.02, volume: 1.04 },
+      edgeVoice: isEn ? 'en-IN-NeerjaNeural' : 'hi-IN-SwaraNeural',
+      rate: '+4%',
+      pitch: '+6Hz'
+    };
   }
-  if (e.includes('ang') || e.includes('gussa') || e.includes('frustrat') || e.includes('mad')) {
-    return { emotion: 'calm', speed: 1.04, volume: 1.07 };
+  if (m.includes('ang') || m.includes('gussa') || m.includes('frustrat') || m.includes('mad')) {
+    return {
+      cartesia: { emotion: 'calm', speed: 1.04, volume: 1.07 },
+      edgeVoice: isEn ? 'en-IN-NeerjaNeural' : 'hi-IN-SwaraNeural',
+      rate: '+9%',
+      pitch: '+4Hz'
+    };
   }
-  if (e.includes('joy') || e.includes('warm') || e.includes('happy') || e.includes('excit') || e.includes('smile')) {
-    return { emotion: 'positivity', speed: 0.99, volume: 1.06 };
+  if (m.includes('joy') || m.includes('warm') || m.includes('happy') || m.includes('excit') || m.includes('smile')) {
+    return {
+      cartesia: { emotion: 'positivity', speed: 0.99, volume: 1.06 },
+      edgeVoice: isEn ? 'en-IN-NeerjaNeural' : 'hi-IN-SwaraNeural',
+      rate: '+5%',
+      pitch: '+12Hz'
+    };
   }
-  if (e.includes('empathe') || e.includes('sad') || e.includes('low') || e.includes('upset') || e.includes('udaas')) {
-    return { emotion: 'sadness', speed: 0.87, volume: 0.95 };
+  if (m.includes('empathe') || m.includes('sad') || m.includes('low') || m.includes('upset') || m.includes('udaas')) {
+    return {
+      cartesia: { emotion: 'sadness', speed: 0.87, volume: 0.95 },
+      edgeVoice: isEn ? 'en-IN-NeerjaNeural' : 'hi-IN-SwaraNeural',
+      rate: '-10%',
+      pitch: '-8Hz'
+    };
   }
-  if (e.includes('intrig') || e.includes('curio') || e.includes('confus')) {
-    return { emotion: 'curiosity', speed: 0.95, volume: 1.01 };
+  if (m.includes('intrig') || m.includes('curio') || m.includes('confus')) {
+    return {
+      cartesia: { emotion: 'curiosity', speed: 0.95, volume: 1.01 },
+      edgeVoice: isEn ? 'en-IN-NeerjaNeural' : 'hi-IN-SwaraNeural',
+      rate: '+0%',
+      pitch: '+5Hz'
+    };
   }
-  return { emotion: 'content', speed: 0.93, volume: 1.02 };
+  return {
+    cartesia: { emotion: 'content', speed: 0.93, volume: 1.02 },
+    edgeVoice: isEn ? 'en-IN-NeerjaNeural' : 'hi-IN-SwaraNeural',
+    rate: '-2%',
+    pitch: '+2Hz'
+  };
+}
+
+async function tryEdgeTTSIfConfigured(text, profile) {
+  const edgeEndpoint = process.env.EDGE_TTS_URL; // Optional self-hosted/free Edge-TTS bridge URL
+  if (!edgeEndpoint) return null;
+
+  const res = await fetch(edgeEndpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      text,
+      voice: profile.edgeVoice,
+      rate: profile.rate,
+      pitch: profile.pitch
+    })
+  });
+  if (!res.ok) return null;
+  const buf = Buffer.from(await res.arrayBuffer());
+  return buf.length > 100 ? buf : null;
 }
 
 app.get('/api/health', (req, res) => {
@@ -93,34 +127,20 @@ app.get('/api/health', (req, res) => {
     maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
     ttsModel: process.env.CARTESIA_MODEL_ID || 'sonic-3.6',
     hasApiKey: Boolean(process.env.GEMINI_API_KEY),
-    hasTTS: Boolean(
-      process.env.CARTESIA_API_KEY &&
-      process.env.CARTESIA_VOICE_ID
-    )
+    hasTTS: Boolean(process.env.CARTESIA_API_KEY && process.env.CARTESIA_VOICE_ID),
+    hasEdgeBridge: Boolean(process.env.EDGE_TTS_URL)
   });
 });
 
 app.post('/api/chat', async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
-      return res.status(500).json({
-        error: 'GEMINI_API_KEY is not configured.'
-      });
+      return res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
     }
 
-    const {
-      message,
-      history = [],
-      memories = [],
-      character,
-      language,
-      detectedEmotion
-    } = req.body || {};
-
+    const { message, history = [], memories = [], character, language, detectedEmotion } = req.body || {};
     if (!message || typeof message !== 'string') {
-      return res.status(400).json({
-        error: 'A valid message is required.'
-      });
+      return res.status(400).json({ error: 'A valid message is required.' });
     }
 
     const dynamicContext = `
@@ -133,9 +153,7 @@ Speaking style: ${character?.speakingStyle || 'Sweet natural Hinglish'}
 Backstory: ${character?.backstory || ''}
 Preferred language: ${language || 'Hinglish'}
 Detected conversation tone: ${detectedEmotion || 'Neutral'}
-Relevant memories: ${
-      Array.isArray(memories) ? memories.join(' | ') : ''
-    }
+Relevant memories: ${Array.isArray(memories) ? memories.join(' | ') : ''}
 `;
 
     const safeHistory = Array.isArray(history)
@@ -145,173 +163,104 @@ Relevant memories: ${
         }))
       : [];
 
-    const contents = [
-      ...safeHistory,
-      {
-        role: 'user',
-        parts: [{ text: message }]
-      }
-    ];
-
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${process.env.GEMINI_API_KEY}`,
       {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: dynamicContext }]
-          },
-          contents,
-          generationConfig: {
-            temperature: 0.92,
-            maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS
-          }
+          systemInstruction: { parts: [{ text: dynamicContext }] },
+          contents: [...safeHistory, { role: 'user', parts: [{ text: message }] }],
+          generationConfig: { temperature: 0.92, maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS }
         })
       }
     );
 
     const data = await response.json();
-
     if (!response.ok) {
-      return res.status(response.status).json({
-        error: data?.error?.message || 'Gemini API error.'
-      });
+      return res.status(response.status).json({ error: data?.error?.message || 'Gemini API error.' });
     }
 
-    const reply =
-      data?.candidates?.[0]?.content?.parts?.[0]?.text ||
-      'Mujhe abhi jawab nahi mil paya.';
-
+    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'Mujhe abhi jawab nahi mil paya.';
     const moodTag = detectReplyMood(reply, detectedEmotion);
-    const ttsConfig = mapEmotionToCartesia(moodTag);
+    const langCode = String(language || '').toLowerCase().startsWith('en') ? 'en' : 'hi';
+    const profile = getEmotionVoiceProfile(moodTag, langCode);
 
     return res.json({
       reply,
-      emotion: ttsConfig.emotion,
+      emotion: profile.cartesia.emotion,
       moodTag,
-      ttsConfig
+      ttsConfig: profile.cartesia,
+      voiceProfile: profile
     });
-
   } catch (error) {
     console.error('Chat error:', error);
-
-    return res.status(500).json({
-      error: 'Backend chat request failed.'
-    });
+    return res.status(500).json({ error: 'Backend chat request failed.' });
   }
 });
 
 app.post('/api/tts', async (req, res) => {
   try {
     const { text, voiceId, language, detectedEmotion, emotion } = req.body || {};
-
     if (!text || typeof text !== 'string' || !text.trim()) {
-      return res.status(400).json({
-        error: 'Text is required for TTS.'
-      });
+      return res.status(400).json({ error: 'Text is required for TTS.' });
     }
-
-    const apiKey =
-      process.env.CARTESIA_API_KEY ||
-      process.env.TTS_API_KEY;
-
-    const resolvedVoiceId =
-      voiceId ||
-      process.env.CARTESIA_VOICE_ID ||
-      process.env.TTS_VOICE_ID;
-
-    if (!apiKey || !resolvedVoiceId) {
-      return res.status(501).json({
-        error: 'Cartesia API key or Voice ID is missing.'
-      });
-    }
-
-    const cartesiaModelId =
-      process.env.CARTESIA_MODEL_ID || 'sonic-3.6';
-
-    const cartesiaVersion =
-      process.env.CARTESIA_VERSION || '2024-06-10';
 
     const requestedLanguage = String(language || 'hi').toLowerCase();
+    const langCode = requestedLanguage === 'en' || requestedLanguage === 'english' ? 'en' : 'hi';
+    const profile = getEmotionVoiceProfile(detectedEmotion || emotion, langCode);
 
-    const langCode =
-      requestedLanguage === 'en' ||
-      requestedLanguage === 'english'
-        ? 'en'
-        : 'hi';
+    const apiKey = process.env.CARTESIA_API_KEY || process.env.TTS_API_KEY;
+    const resolvedVoiceId = voiceId || process.env.CARTESIA_VOICE_ID || process.env.TTS_VOICE_ID;
 
-    const mapped = mapEmotionToCartesia(detectedEmotion || emotion);
-
-    const ttsResponse = await fetch(
-      'https://api.cartesia.ai/tts/bytes',
-      {
+    if (apiKey && resolvedVoiceId) {
+      const ttsResponse = await fetch('https://api.cartesia.ai/tts/bytes', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-API-Key': apiKey,
-          'Cartesia-Version': cartesiaVersion
+          'Cartesia-Version': process.env.CARTESIA_VERSION || '2024-06-10'
         },
         body: JSON.stringify({
-          model_id: cartesiaModelId,
-
+          model_id: process.env.CARTESIA_MODEL_ID || 'sonic-3.6',
           transcript: text.trim(),
-
-          voice: {
-            mode: 'id',
-            id: resolvedVoiceId
-          },
-
+          voice: { mode: 'id', id: resolvedVoiceId },
           language: langCode,
-
-          generation_config: {
-            speed: mapped.speed,
-            emotion: mapped.emotion,
-            volume: mapped.volume
-          },
-
-          output_format: {
-            container: 'mp3',
-            bit_rate: 128000,
-            sample_rate: 44100
-          }
+          generation_config: profile.cartesia,
+          output_format: { container: 'mp3', bit_rate: 128000, sample_rate: 44100 }
         })
-      }
-    );
-
-    if (!ttsResponse.ok) {
-      const errText = await ttsResponse.text();
-
-      console.error('Cartesia error:', errText);
-
-      return res.status(ttsResponse.status).json({
-        error: errText || 'Cartesia TTS request failed.'
       });
+
+      if (ttsResponse.ok) {
+        const buffer = Buffer.from(await ttsResponse.arrayBuffer());
+        res.setHeader('Content-Type', 'audio/mpeg');
+        res.setHeader('Content-Length', buffer.length);
+        return res.send(buffer);
+      }
+
+      const errText = await ttsResponse.text();
+      console.warn('Cartesia TTS fallback triggered:', ttsResponse.status, errText);
     }
 
-    const arrayBuffer = await ttsResponse.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
+    const edgeAudio = await tryEdgeTTSIfConfigured(text.trim(), profile);
+    if (edgeAudio) {
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Content-Length', edgeAudio.length);
+      return res.send(edgeAudio);
+    }
 
-    res.setHeader('Content-Type', 'audio/mpeg');
-    res.setHeader('Content-Length', buffer.length);
-
-    return res.send(buffer);
-
+    return res.status(503).json({
+      error: 'Primary TTS credits unavailable; use client emotion speech fallback.',
+      code: 'TTS_FALLBACK_CLIENT',
+      voiceProfile: profile
+    });
   } catch (error) {
     console.error('TTS error:', error);
-
-    return res.status(500).json({
-      error: 'Backend TTS request failed.'
-    });
+    return res.status(500).json({ error: 'Backend TTS request failed.' });
   }
 });
 
 const PORT = process.env.PORT || 3000;
-
 app.listen(PORT, () => {
-  console.log(
-    `Kritika AI Backend running on port ${PORT} using model ${GEMINI_MODEL}`
-  );
+  console.log(`Kritika AI Backend running on port ${PORT} using model ${GEMINI_MODEL}`);
 });
