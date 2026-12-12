@@ -254,7 +254,3 @@ app.listen(PORT, () => {
 });
 
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`Kritika AI Backend running on port ${PORT} using model ${GEMINI_MODEL}`);
-});
