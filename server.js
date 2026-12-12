@@ -1,4 +1,5 @@
 // server.js — Kritika AI Backend with Cartesia -> Edge TTS fallback
+// Keeps the existing API routes and environment variable names.
 import express from 'express';
 import cors from 'cors';
 
@@ -10,30 +11,33 @@ const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const GEMINI_MAX_OUTPUT_TOKENS = Number(process.env.GEMINI_MAX_OUTPUT_TOKENS || 1536);
 
 const KRITIKA_BASE_SYSTEM_PROMPT = `
-You are Kritika AI, a fictional, warm, caring, playful and supportive AI companion.
+You are Kritika AI, a fictional, warm, caring, playful and supportive AI assistant character.
 
 LANGUAGE & SCRIPT:
 - Understand Hindi, Roman Hinglish and English.
-- Reply in the exact same language and script the user uses.
-- For Roman Hinglish, use natural, friendly, everyday Indian phrasing.
+- Reply in the same language and script the user uses.
+- For Roman Hinglish, use natural, everyday Indian phrasing.
 
-LENGTH-ADAPTIVE RULE:
-- Short / casual message (1-2 lines): Keep your reply short and natural (1-3 lines).
-- Long / detailed message: Address every point clearly in short, natural paragraphs.
-
-HUMAN-LIKE COMMUNICATION:
-- Be friendly, considerate, lightly playful, and emotionally aware.
+SPEAKING NATURALLY:
+- Write as if the reply will be spoken aloud: use short, conversational sentences.
+- Use natural punctuation and occasional commas for breathing pauses.
+- Avoid formal, repetitive, overly polished or essay-like wording in casual conversation.
+- Do not add stage directions such as [smiles] or [sad voice].
 - Do not claim to be human or a real-life partner. If asked, clearly say you are an AI character.
 - Do not use possessive, jealous, or guilt-inducing language.
+
+LENGTH:
+- Short / casual message: usually 1-3 short lines.
+- Long / detailed message: address each point clearly in short paragraphs.
 `;
 
 function detectReplyMood(replyText = '', fallbackTone = '') {
   const combined = `${replyText} ${fallbackTone}`.toLowerCase();
-  if (/(gussa|naraz|mat karo|chhodo|baat mat|bakwas|hadd hai|angry|mad|frustrat)/.test(combined)) return 'Angry / Gussa';
-  if (/(sad|udaas|dukhi|sorry|ro|hurt|empathe|miss you|miss kar)/.test(combined)) return 'Empathetic / Sad';
-  if (/(khush|haha|hehe|pyaar|love|aww|sweet|cute|smile|mast|badhiya|joy|warm|happy|excit)/.test(combined)) return 'Joyful / Warm';
-  if (/(kya|kaise|kyun|sach|batao|intrig|curio|confus)/.test(combined)) return 'Intrigued';
-  return fallbackTone || 'Calm';
+  if (/(gussa|naraz|mat karo|chhodo|baat mat|bakwas|hadd hai|angry|mad|frustrat)/.test(combined)) return 'angry';
+  if (/(caring|care|comfort|support|reassur|gentle|soft|empathetic|sad|udaas|dukhi|sorry|hurt|miss you|miss kar)/.test(combined)) return 'caring';
+  if (/(khush|haha|hehe|pyaar|love|aww|sweet|cute|smile|mast|badhiya|joy|warm|happy|excit)/.test(combined)) return 'happy';
+  if (/(kya|kaise|kyun|sach|batao|intrig|curio|confus|surprise|really)/.test(combined)) return 'curious';
+  return 'calm';
 }
 
 function getEmotionVoiceProfile(mood = '', langCode = 'hi') {
@@ -41,19 +45,36 @@ function getEmotionVoiceProfile(mood = '', langCode = 'hi') {
   const isEn = langCode === 'en';
   const edgeVoice = isEn ? 'en-IN-NeerjaNeural' : 'hi-IN-SwaraNeural';
 
-  if (m.includes('ang') || m.includes('gussa') || m.includes('frustrat') || m.includes('mad')) {
-    return { cartesia: { emotion: 'calm', speed: 1.04, volume: 1.07 }, edgeVoice, rate: '+5%', pitch: '+2Hz' };
+  // Edge TTS supports rate/pitch shaping, not genuine emotion/style acting.
+  // Keep adjustments modest so the voice does not become exaggerated.
+  if (/(ang|gussa|frustrat|mad)/.test(m)) {
+    return { cartesia: { emotion: 'calm', speed: 1.02, volume: 1.0 }, edgeVoice, rate: '+2%', pitch: '+1Hz' };
   }
-  if (m.includes('joy') || m.includes('warm') || m.includes('happy') || m.includes('excit') || m.includes('smile')) {
-    return { cartesia: { emotion: 'positivity', speed: 0.99, volume: 1.06 }, edgeVoice, rate: '+4%', pitch: '+5Hz' };
+  if (/(joy|warm|happy|excit|smile|positiv)/.test(m)) {
+    return { cartesia: { emotion: 'positivity', speed: 1.02, volume: 1.0 }, edgeVoice, rate: '+3%', pitch: '+2Hz' };
   }
-  if (m.includes('empathe') || m.includes('sad') || m.includes('low') || m.includes('upset') || m.includes('udaas')) {
-    return { cartesia: { emotion: 'sadness', speed: 0.87, volume: 0.95 }, edgeVoice, rate: '-8%', pitch: '-3Hz' };
+  if (/(empat|sad|low|upset|udaas|caring|care|comfort|gentle|soft|support|reassur)/.test(m)) {
+    return { cartesia: { emotion: 'sadness', speed: 0.94, volume: 1.0 }, edgeVoice, rate: '-5%', pitch: '-1Hz' };
   }
-  if (m.includes('intrig') || m.includes('curio') || m.includes('confus')) {
-    return { cartesia: { emotion: 'curiosity', speed: 0.95, volume: 1.01 }, edgeVoice, rate: '+0%', pitch: '+2Hz' };
+  if (/(intrig|curio|confus|surpris)/.test(m)) {
+    return { cartesia: { emotion: 'curiosity', speed: 1.0, volume: 1.0 }, edgeVoice, rate: '+1%', pitch: '+1Hz' };
   }
-  return { cartesia: { emotion: 'content', speed: 0.93, volume: 1.02 }, edgeVoice, rate: '-2%', pitch: '+1Hz' };
+  return { cartesia: { emotion: 'content', speed: 0.98, volume: 1.0 }, edgeVoice, rate: '-1%', pitch: '0Hz' };
+}
+
+function shapeTextForSpeech(input = '') {
+  return String(input)
+    .replace(/\r\n?/g, '\n')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/[—–]/g, ', ')
+    .replace(/\s*;\s*/g, ', ')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ *\n+ */g, '. ')
+    .replace(/\.{4,}/g, '...')
+    .replace(/([!?]){2,}/g, '$1')
+    .replace(/\s+([,.;!?])/g, '$1')
+    .trim();
 }
 
 async function tryEdgeTTSIfConfigured(text, profile) {
@@ -66,7 +87,6 @@ async function tryEdgeTTSIfConfigured(text, profile) {
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
-
   try {
     const response = await fetch(edgeEndpoint, {
       method: 'POST',
@@ -75,7 +95,7 @@ async function tryEdgeTTSIfConfigured(text, profile) {
         'x-bridge-secret': secret
       },
       body: JSON.stringify({
-        text,
+        text: shapeTextForSpeech(text),
         voice: profile.edgeVoice,
         rate: profile.rate,
         pitch: profile.pitch
@@ -122,8 +142,7 @@ app.post('/api/chat', async (req, res) => {
       return res.status(400).json({ error: 'A valid message is required.' });
     }
 
-    const dynamicContext = `
-${KRITIKA_BASE_SYSTEM_PROMPT}
+    const dynamicContext = `${KRITIKA_BASE_SYSTEM_PROMPT}
 
 ACTIVE CHARACTER PROFILE:
 Name: ${character?.name || 'Kritika'}
@@ -150,7 +169,7 @@ Relevant memories: ${Array.isArray(memories) ? memories.join(' | ') : ''}
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: dynamicContext }] },
           contents: [...safeHistory, { role: 'user', parts: [{ text: message }] }],
-          generationConfig: { temperature: 0.92, maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS }
+          generationConfig: { temperature: 0.85, maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS }
         })
       }
     );
@@ -184,14 +203,15 @@ app.post('/api/tts', async (req, res) => {
     if (!text || typeof text !== 'string' || !text.trim()) {
       return res.status(400).json({ error: 'Text is required for TTS.' });
     }
-
     if (text.length > 3000) {
       return res.status(413).json({ error: 'Text is too long for TTS.' });
     }
 
     const requestedLanguage = String(language || 'hi').toLowerCase();
-    const langCode = requestedLanguage === 'en' || requestedLanguage === 'english' ? 'en' : 'hi';
-    const profile = getEmotionVoiceProfile(detectedEmotion || emotion, langCode);
+    const langCode = requestedLanguage.startsWith('en') || requestedLanguage === 'english' ? 'en' : 'hi';
+    // Combine both fields: the frontend may send a mood label and a provider emotion.
+    const moodInput = [detectedEmotion, emotion].filter(Boolean).join(' ');
+    const profile = getEmotionVoiceProfile(moodInput, langCode);
 
     const apiKey = process.env.CARTESIA_API_KEY || process.env.TTS_API_KEY;
     const resolvedVoiceId = voiceId || process.env.CARTESIA_VOICE_ID || process.env.TTS_VOICE_ID;
@@ -207,7 +227,7 @@ app.post('/api/tts', async (req, res) => {
           },
           body: JSON.stringify({
             model_id: process.env.CARTESIA_MODEL_ID || 'sonic-3.6',
-            transcript: text.trim(),
+            transcript: shapeTextForSpeech(text),
             voice: { mode: 'id', id: resolvedVoiceId },
             language: langCode,
             generation_config: profile.cartesia,
@@ -222,7 +242,6 @@ app.post('/api/tts', async (req, res) => {
           res.setHeader('X-TTS-Provider', 'cartesia');
           return res.send(buffer);
         }
-
         console.warn('Cartesia TTS fallback triggered:', ttsResponse.status, await ttsResponse.text());
       } catch (error) {
         console.warn('Cartesia request failed; trying Edge TTS:', error.message);
@@ -252,5 +271,3 @@ const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`Kritika AI Backend running on port ${PORT} using model ${GEMINI_MODEL}`);
 });
-
-
