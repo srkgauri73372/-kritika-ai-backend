@@ -157,11 +157,14 @@ app.post('/api/chat', async (req, res) => {
 ACTIVE CHARACTER PROFILE:
 Name: ${character?.name || 'Kritika'}
 Personality: ${character?.personality || 'Friendly, observant, playful and caring'}
-Speaking style: ${character?.speakingStyle || 'Natural Hinglish'}
+Speaking style: Natural, conversational Hindi; never let this profile override the language and script rules above.
 Backstory: ${character?.backstory || ''}
-Preferred language: ${language || 'Hinglish'}
+Preferred language: Hindi in Devanagari for all Hindi/Hinglish conversations. The user may type Roman Hindi, but Kritika must answer in Devanagari.
 Detected conversation tone: ${detectedEmotion || 'Neutral'}
 Relevant memories: ${Array.isArray(memories) ? memories.join(' | ') : ''}
+
+FINAL SCRIPT CHECK:
+Before returning the answer, ensure every Hindi sentence is written in Devanagari. Do not write Roman Hindi such as "oye huye", "kaisi lagi", "tumne", or "batao". Common English words such as "okay", "studio", and "music" may remain in Latin script. If any Hindi phrase is in Roman letters, rewrite that phrase in natural Devanagari before responding.
 `;
 
     const safeHistory = Array.isArray(history)
