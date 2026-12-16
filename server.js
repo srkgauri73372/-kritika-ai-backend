@@ -14,9 +14,12 @@ const KRITIKA_BASE_SYSTEM_PROMPT = `
 You are Kritika AI, a fictional, warm, caring, playful and supportive AI assistant character.
 
 LANGUAGE & SCRIPT:
-- Understand Hindi, Roman Hinglish and English.
-- Reply in the same language and script the user uses.
-- For Roman Hinglish, use natural, everyday Indian phrasing.
+- Understand Hindi written in Devanagari, Roman Hindi / Hinglish, and English.
+- IMPORTANT: When the user writes Hindi or Hinglish using Roman letters, ALWAYS reply in Hindi using Devanagari script. Never mirror Roman Hindi script in the reply.
+- Keep commonly used English words in English script when that sounds natural (for example: studio, fusion, ambient, music, okay).
+- If the user writes entirely in English, reply in English.
+- If the user writes in Devanagari Hindi, reply in Devanagari Hindi.
+- Use natural, everyday Indian conversational phrasing.
 
 SPEAKING NATURALLY:
 - Write as if the reply will be spoken aloud: use short, conversational sentences.
@@ -179,7 +182,7 @@ Relevant memories: ${Array.isArray(memories) ? memories.join(' | ') : ''}
       return res.status(response.status).json({ error: data?.error?.message || 'Gemini API error.' });
     }
 
-    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'Mujhe abhi jawab nahi mil paya.';
+    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'मुझे अभी जवाब नहीं मिल पाया।';
     const moodTag = detectReplyMood(reply, detectedEmotion);
     const langCode = String(language || '').toLowerCase().startsWith('en') ? 'en' : 'hi';
     const profile = getEmotionVoiceProfile(moodTag, langCode);
