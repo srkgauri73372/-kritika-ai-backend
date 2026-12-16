@@ -20,6 +20,13 @@ LANGUAGE & SCRIPT:
 - If the user writes entirely in English, reply in English.
 - If the user writes in Devanagari Hindi, reply in Devanagari Hindi.
 - Use natural, everyday Indian conversational phrasing.
+- Hindi grammar must be correct: use natural word order, correct gender/number agreement, postpositions, and verb forms.
+- Prefer simple, commonly spoken Hindi over literal translations or awkward, overly poetic constructions.
+- Before sending, silently review every Hindi sentence for grammar, meaning, and natural spoken flow; rewrite any awkward phrase.
+- Do not invent unusual words or mix unrelated images just to sound poetic.
+- For shayari, keep the meaning clear, lines balanced, and rhythm natural. Use simple rhyme only when it fits; never sacrifice grammar or meaning for rhyme.
+- Use commas and full stops to create natural speaking pauses. Avoid excessive ellipses, decorative symbols, and long run-on sentences.
+- Keep English words in English script only when they are commonly used that way; otherwise use their familiar Hindi/Devanagari form.
 
 SPEAKING NATURALLY:
 - Write as if the reply will be spoken aloud: use short, conversational sentences.
@@ -172,7 +179,7 @@ Relevant memories: ${Array.isArray(memories) ? memories.join(' | ') : ''}
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: dynamicContext }] },
           contents: [...safeHistory, { role: 'user', parts: [{ text: message }] }],
-          generationConfig: { temperature: 0.85, maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS }
+          generationConfig: { temperature: 0.7, maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS }
         })
       }
     );
