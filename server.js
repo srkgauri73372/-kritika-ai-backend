@@ -87,40 +87,38 @@ function shapeTextForSpeech(input = '') {
     .trim();
 }
 
-async function rewriteHindiInDevanagariIfNeeded(replyText, apiKey, language) {
+function isLikelyHindiInput(message = '', language = '') {
   const lang = String(language || '').toLowerCase();
-  if (lang.startsWith('en') || lang === 'english') return replyText;
+  if (lang.startsWith('hi') || lang.includes('hindi')) return true;
+  const input = String(message || '');
+  if (/[\u0900-\u097F]/.test(input)) return true;
+  const words = input.toLowerCase().match(/[a-z]+/g) || [];
+  const hindiWords = new Set(['aap','ap','tum','tumhe','tumhara','tumhari','main','mein','mujhe','mera','meri','mere','hum','hume','hamara','hai','hain','ho','tha','thi','the','nahi','nahin','haan','han','kya','kaise','kaisi','kyun','kyunki','kab','kahan','yahan','wahan','ka','ki','ke','ko','se','par','aur','ya','lekin','magar','batao','suno','accha','achha','acha','chahiye','karna','karo','karti','karta','raha','rahi','liye','aaj','kal','abhi','bahut','bohot','thoda','mujhse','aapse','pyaar','baat','yaar','zara']);
+  let hits = 0;
+  for (const word of words) if (hindiWords.has(word)) hits++;
+  return hits >= 2;
+}
 
-  // Run a focused script-and-language pass so Roman Hindi from the model
-  // or conversation history does not leak into the visible reply.
-  const hasRomanHindi = /\\b(kaise|kaisi|tum|tumne|maine|mujhe|aap|hai|ho|nahi|nahin|kyun|kyunki|batao|suno|yaar|pyaar|baat|dil|acha|achha|kya|mera|meri|tera|teri|kar|karti|karta|raha|rahi|gaya|gayi|sakta|sakti)\\b/i.test(replyText);
-  const hasDevanagari = /[\\u0900-\\u097F]/.test(replyText);
-  if (!hasRomanHindi && hasDevanagari) return replyText;
-
+async function rewriteHindiInDevanagariIfNeeded(replyText, apiKey, language, userMessage = '') {
+  if (!isLikelyHindiInput(userMessage, language)) return replyText;
   try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text:
-            'You are a Hindi language and script editor. Rewrite the supplied assistant reply in natural, grammatically correct Hindi using Devanagari script. Convert Roman Hindi/Hinglish phrases into Devanagari. Preserve meaning, warmth, emojis, paragraph breaks, and conversational tone. Keep only genuinely common English words (such as studio, music, okay) in Latin script. Do not add new content, do not explain, and return only the corrected reply.'
-          }] },
-          contents: [{ role: 'user', parts: [{ text: replyText }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS }
-        })
-      }
-    );
-    if (!response.ok) {
-      console.warn('Hindi script correction skipped:', response.status);
-      return replyText;
-    }
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + apiKey, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: 'You are Kritika\'s final Hindi language editor. Rewrite the assistant reply as natural, grammatically correct, everyday Indian Hindi in Devanagari. Do not copy Roman Hindi into the reply. Correct spelling, gender agreement, verb forms, postpositions and awkward phrasing. Keep genuinely common English terms such as studio, music, fusion, ambient and okay in Latin script when natural. Preserve meaning, warmth, emojis and paragraph breaks. Do not add facts or explain edits. Return only the corrected reply. Check that it sounds natural when spoken aloud.' }] },
+        contents: [{ role: 'user', parts: [{ text: replyText }] }],
+        generationConfig: { temperature: 0.15, maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS }
+      })
+    });
+    if (!response.ok) { console.warn('Hindi language polish skipped:', response.status); return replyText; }
     const data = await response.json();
-    const corrected = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    return corrected || replyText;
+    const corrected = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim();
+    if (!corrected) return replyText;
+    if (!/[\u0900-\u097F]/.test(corrected) && /[\u0900-\u097F]/.test(replyText)) return replyText;
+    return corrected;
   } catch (error) {
-    console.warn('Hindi script correction failed:', error.message);
+    console.warn('Hindi language polish failed:', error.message);
     return replyText;
   }
 }
@@ -231,7 +229,7 @@ Before returning the answer, ensure every Hindi sentence is written in Devanagar
     }
 
     const rawReply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'मुझे अभी जवाब नहीं मिल पाया।';
-    const reply = await rewriteHindiInDevanagariIfNeeded(rawReply, process.env.GEMINI_API_KEY, language);
+    const reply = await rewriteHindiInDevanagariIfNeeded(rawReply, process.env.GEMINI_API_KEY, language, message);
     const moodTag = detectReplyMood(reply, detectedEmotion);
     const langCode = String(language || '').toLowerCase().startsWith('en') ? 'en' : 'hi';
     const profile = getEmotionVoiceProfile(moodTag, langCode);
