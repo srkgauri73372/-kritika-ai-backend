@@ -87,6 +87,44 @@ function shapeTextForSpeech(input = '') {
     .trim();
 }
 
+async function rewriteHindiInDevanagariIfNeeded(replyText, apiKey, language) {
+  const lang = String(language || '').toLowerCase();
+  if (lang.startsWith('en') || lang === 'english') return replyText;
+
+  // Run a focused script-and-language pass so Roman Hindi from the model
+  // or conversation history does not leak into the visible reply.
+  const hasRomanHindi = /\\b(kaise|kaisi|tum|tumne|maine|mujhe|aap|hai|ho|nahi|nahin|kyun|kyunki|batao|suno|yaar|pyaar|baat|dil|acha|achha|kya|mera|meri|tera|teri|kar|karti|karta|raha|rahi|gaya|gayi|sakta|sakti)\\b/i.test(replyText);
+  const hasDevanagari = /[\\u0900-\\u097F]/.test(replyText);
+  if (!hasRomanHindi && hasDevanagari) return replyText;
+
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text:
+            'You are a Hindi language and script editor. Rewrite the supplied assistant reply in natural, grammatically correct Hindi using Devanagari script. Convert Roman Hindi/Hinglish phrases into Devanagari. Preserve meaning, warmth, emojis, paragraph breaks, and conversational tone. Keep only genuinely common English words (such as studio, music, okay) in Latin script. Do not add new content, do not explain, and return only the corrected reply.'
+          }] },
+          contents: [{ role: 'user', parts: [{ text: replyText }] }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS }
+        })
+      }
+    );
+    if (!response.ok) {
+      console.warn('Hindi script correction skipped:', response.status);
+      return replyText;
+    }
+    const data = await response.json();
+    const corrected = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    return corrected || replyText;
+  } catch (error) {
+    console.warn('Hindi script correction failed:', error.message);
+    return replyText;
+  }
+}
+
 async function tryEdgeTTSIfConfigured(text, profile) {
   const edgeEndpoint = process.env.EDGE_TTS_URL;
   const secret = process.env.EDGE_TTS_SECRET;
@@ -192,7 +230,8 @@ Before returning the answer, ensure every Hindi sentence is written in Devanagar
       return res.status(response.status).json({ error: data?.error?.message || 'Gemini API error.' });
     }
 
-    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'मुझे अभी जवाब नहीं मिल पाया।';
+    const rawReply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'मुझे अभी जवाब नहीं मिल पाया।';
+    const reply = await rewriteHindiInDevanagariIfNeeded(rawReply, process.env.GEMINI_API_KEY, language);
     const moodTag = detectReplyMood(reply, detectedEmotion);
     const langCode = String(language || '').toLowerCase().startsWith('en') ? 'en' : 'hi';
     const profile = getEmotionVoiceProfile(moodTag, langCode);
