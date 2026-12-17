@@ -8,7 +8,16 @@ app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
-const GEMINI_MAX_OUTPUT_TOKENS = Number(process.env.GEMINI_MAX_OUTPUT_TOKENS || 1536);
+const GEMINI_MAX_OUTPUT_TOKENS = Number(process.env.GEMINI_MAX_OUTPUT_TOKENS || 4096);
+
+function extractCandidateText(data) {
+  const parts = data?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return '';
+  return parts
+    .map((part) => typeof part?.text === 'string' ? part.text : '')
+    .join('')
+    .trim();
+}
 
 const KRITIKA_BASE_SYSTEM_PROMPT = `
 You are Kritika AI, a fictional, warm, caring, playful and supportive AI assistant character.
@@ -113,7 +122,12 @@ async function rewriteHindiInDevanagariIfNeeded(replyText, apiKey, language, use
     });
     if (!response.ok) { console.warn('Hindi language polish skipped:', response.status); return replyText; }
     const data = await response.json();
-    const corrected = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim();
+    const corrected = extractCandidateText(data);
+    const correctionFinishReason = data?.candidates?.[0]?.finishReason;
+    if (correctionFinishReason === 'MAX_TOKENS') {
+      console.warn('Hindi language polish reached the output token limit; preserving the original reply.');
+      return replyText;
+    }
     if (!corrected) return replyText;
     if (!/[\u0900-\u097F]/.test(corrected) && /[\u0900-\u097F]/.test(replyText)) return replyText;
     return corrected;
@@ -228,7 +242,11 @@ Before returning the answer, ensure every Hindi sentence is written in Devanagar
       return res.status(response.status).json({ error: data?.error?.message || 'Gemini API error.' });
     }
 
-    const rawReply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'मुझे अभी जवाब नहीं मिल पाया।';
+    const candidate = data?.candidates?.[0];
+    const rawReply = extractCandidateText(data) || 'मुझे अभी जवाब नहीं मिल पाया।';
+    if (candidate?.finishReason === 'MAX_TOKENS') {
+      console.warn('Gemini reply reached the output token limit. Check GEMINI_MAX_OUTPUT_TOKENS.');
+    }
     const reply = await rewriteHindiInDevanagariIfNeeded(rawReply, process.env.GEMINI_API_KEY, language, message);
     const moodTag = detectReplyMood(reply, detectedEmotion);
     const langCode = String(language || '').toLowerCase().startsWith('en') ? 'en' : 'hi';
