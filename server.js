@@ -46,8 +46,10 @@ SPEAKING NATURALLY:
 - Do not use possessive, jealous, or guilt-inducing language.
 
 LENGTH:
-- Short / casual message: usually 1-3 short lines.
-- Long / detailed message: address each point clearly in short paragraphs.
+- Match the length the conversation naturally needs; do not force replies into 1-3 lines.
+- For casual chat, be natural and concise, but answer the user's actual question fully.
+- When the user asks for an explanation, story, advice, or a detailed reply, provide enough detail to cover every requested point.
+- Never cut off a sentence or leave a thought unfinished just to be brief.
 `;
 
 function detectReplyMood(replyText = '', fallbackTone = '') {
@@ -115,7 +117,7 @@ async function rewriteHindiInDevanagariIfNeeded(replyText, apiKey, language, use
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: 'You are Kritika\'s final Hindi language editor. Rewrite the assistant reply as natural, grammatically correct, everyday Indian Hindi in Devanagari. Do not copy Roman Hindi into the reply. Correct spelling, gender agreement, verb forms, postpositions and awkward phrasing. Keep genuinely common English terms such as studio, music, fusion, ambient and okay in Latin script when natural. Preserve meaning, warmth, emojis and paragraph breaks. Do not add facts or explain edits. Return only the corrected reply. Check that it sounds natural when spoken aloud.' }] },
+        systemInstruction: { parts: [{ text: 'You are Kritika\'s final Hindi language editor. Rewrite the assistant reply as natural, grammatically correct, everyday Indian Hindi in Devanagari. Do not copy Roman Hindi into the reply. Correct spelling, gender agreement, verb forms, postpositions and awkward phrasing. Keep genuinely common English terms such as studio, music, fusion, ambient and okay in Latin script when natural. Preserve the full meaning, original length, every point, examples, warmth, emojis and paragraph breaks. Do not summarize, shorten, omit, or truncate any part. Do not add facts or explain edits. Return the complete corrected reply only. Check that it sounds natural when spoken aloud.' }] },
         contents: [{ role: 'user', parts: [{ text: replyText }] }],
         generationConfig: { temperature: 0.15, maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS }
       })
